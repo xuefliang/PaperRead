@@ -1,0 +1,67 @@
+# 持续构建：每次推送到 main、每个 PR、以及手动触发时，在三大平台打包桌面版并上传安装包。
+# 与 release.yml 的区别：本工作流只构建并上传 artifact，不发布 GitHub Release（发布仍由 tag 触发）。
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            os: ubuntu-latest
+          - name: macOS
+            os: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install backend build tools and dependencies
+        run: python -m pip install --upgrade pip pyinstaller .
+      - name: Install JavaScript dependencies
+        run: npm ci
+      - name: Build and package
+        run: npm run dist
+      - name: Smoke test the frozen backend
+        if: runner.os != 'macOS'
+        run: python scripts/smoke_backend.py
+      - name: Smoke test the backend inside the macOS app
+        if: runner.os == 'macOS'
+        run: python scripts/smoke_backend.py "dist/electron/mac-arm64/PaperRead.app/Contents/Resources/backend/easyread-backend/easyread-backend"
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperread-${{ matrix.name }}
+          path: |
+            dist/electron/*.exe
+            dist/electron/*.blockmap
+            dist/electron/latest*.yml
+            dist/electron/*.AppImage
+            dist/electron/*.dmg
+            dist/electron/*.dmg.blockmap
+          if-no-files-found: error

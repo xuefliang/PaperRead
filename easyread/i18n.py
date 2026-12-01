@@ -122,9 +122,29 @@ def _tw_converter():
     return _TW
 
 
-def _translate_html(page: str, converter) -> str:
+_CN = None
+
+
+def _cn_converter():
+    global _CN
+    if _CN is None:
+        try:
+            from opencc import OpenCC
+            _CN = OpenCC("t2s")
+        except ImportError:
+            _CN = False
+    return _CN
+
+
+def _cn_text(text: str) -> str:
+    # 源码里简繁混用：简体界面统一把繁体字转成简体，已是简体的原样保留。
+    cn = _cn_converter()
+    return cn.convert(text) if cn else text
+
+
+def _translate_html(page: str, convert) -> str:
     """Convert visible static UI text and labels while leaving scripts, styles, and paper text alone."""
-    if not converter:
+    if not convert:
         return page
     from html.parser import HTMLParser
 
@@ -144,7 +164,7 @@ def _translate_html(page: str, converter) -> str:
             rendered = []
             for key, value in attrs:
                 if value is not None and key in translatable_attrs:
-                    value = _tw_text(value)
+                    value = convert(value)
                 rendered.append(key if value is None else f'{key}="{html.escape(value, quote=True)}"')
             self.parts.append("<" + tag + (" " + " ".join(rendered) if rendered else "") + ">")
 
@@ -160,7 +180,7 @@ def _translate_html(page: str, converter) -> str:
                 self.skip -= 1
 
         def handle_data(self, data):
-            self.parts.append(data if self.skip else _tw_text(data))
+            self.parts.append(data if self.skip else convert(data))
 
         def handle_entityref(self, name):
             self.parts.append(f"&{name};")
@@ -196,13 +216,20 @@ def inject(page: str, language: str | None = None) -> str:
     page = page.replace('<html lang="zh-CN">', f'<html lang="{html_lang}" data-lang-choice="{picked}" data-target="{target}">', 1)
     converter = _tw_converter() if language == "zh-TW" else None
     if converter:
-        page = _translate_html(page, converter)
+        page = _translate_html(page, _tw_text)
         # PR.t is used for interface strings rendered after page load. Convert the
         # same source catalogue once here so JavaScript does not need another library.
         values = set(en_dict()) | set(_tw_overrides())
         payload = {value: _tw_text(value) for value in values}
         tw_json = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
         page = page.replace("</title>", f'</title>\n<script id="pr-zh-tw" type="application/json">{tw_json}</script>', 1)
+    if language == "zh" and _cn_converter():
+        # 简体中文界面：源码里混用的繁体字统一转成简体，静态 HTML 与前端 PR.t 词条都覆盖到。
+        page = _translate_html(page, _cn_text)
+        values = set(en_dict()) | set(_tw_overrides())
+        payload = {value: _cn_text(value) for value in values}
+        cn_json = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
+        page = page.replace("</title>", f'</title>\n<script id="pr-zh-cn" type="application/json">{cn_json}</script>', 1)
     if language == "en":
         payload = json.dumps(en_dict(), ensure_ascii=False).replace("<", "\\u003c")
         page = page.replace("</title>", f'</title>\n<script id="pr-i18n" type="application/json">{payload}</script>', 1)

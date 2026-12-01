@@ -76,6 +76,35 @@ class I18nTest(unittest.TestCase):
         self.assertIn('id="pr-i18n"', out)
         self.assertNotIn("Settings</script>", out)  # 词典里的 < 要转义，不能提前结束 script
 
+    def test_simplified_html_conversion_normalizes_traditional(self):
+        page = ('<html lang="zh-CN"><head><title>設定</title></head><body>'
+                '<button title="開啟設定">切換手寫</button>'
+                '<script>const label = "設定";</script></body></html>')
+        out = i18n.inject(page, "zh")
+        self.assertIn('<html lang="zh-CN"', out)
+        self.assertIn("<title>设定</title>", out)
+        self.assertIn('title="开启设定"', out)
+        self.assertIn(">切换手写<", out)
+        self.assertIn('const label = "設定";', out)  # 脚本里的中文不动
+        self.assertIn('id="pr-zh-cn"', out)
+        self.assertNotIn('id="pr-i18n"', out)
+
+    def test_simplified_payload_converts_catalogue_to_simplified(self):
+        html = '<html lang="zh-CN"><head><title>PaperRead</title></head><body></body></html>'
+        injected = i18n.inject(html, language="zh")
+        self.assertIn('id="pr-zh-cn"', injected)
+        marker = '<script id="pr-zh-cn" type="application/json">'
+        start = injected.find(marker) + len(marker)
+        payload = json.loads(injected[start:injected.find("</script>", start)])
+        self.assertTrue(payload)
+        # 词条里的值都应是简体（再转一次不变）
+        from opencc import OpenCC
+        t2s = OpenCC("t2s")
+        for key, value in payload.items():
+            if t2s.convert(key) != key:  # 源是繁体的词条
+                self.assertEqual(value, t2s.convert(key), key)
+                self.assertEqual(t2s.convert(value), value, key)
+
     def test_traditional_html_conversion_skips_scripts_and_converts_labels(self):
         page = ('<html lang="zh-CN"><head><title>设置</title></head><body>'
                 '<button title="打开设置">设置</button><input placeholder="搜索文件夹">'

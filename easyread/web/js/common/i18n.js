@@ -4,15 +4,16 @@ window.PR = window.PR || {};
 (function (PR) {
   "use strict";
 
-  let dict = {}, zhTw = {};
+  let dict = {}, zhTw = {}, zhCn = {};
   try { dict = JSON.parse((document.getElementById("pr-i18n") || {}).textContent || "{}"); } catch (e) { dict = {}; }
   try { zhTw = JSON.parse((document.getElementById("pr-zh-tw") || {}).textContent || "{}"); } catch (e) { zhTw = {}; }
+  try { zhCn = JSON.parse((document.getElementById("pr-zh-cn") || {}).textContent || "{}"); } catch (e) { zhCn = {}; }
   PR.lang = document.documentElement.lang === "en" ? "en" : document.documentElement.lang.toLowerCase() === "zh-cn" ? "zh" : "zh-TW";
   PR.langChoice = document.documentElement.dataset.langChoice || "zh-TW";
   PR.target = document.documentElement.dataset.target || "zh-TW";  // 译文语言（论文翻成什么），名字表在 util.js
 
   const fill = (s, vars) => vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : s;
-  PR.t = (zh, vars) => fill(PR.lang === "en" ? dict[zh] || zh : PR.lang === "zh-TW" ? zhTw[zh] || zh : zh, vars);
+  PR.t = (zh, vars) => fill(PR.lang === "en" ? dict[zh] || zh : PR.lang === "zh-TW" ? zhTw[zh] || zh : zhCn[zh] || zh, vars);
 
   /* 写死在 HTML 里的中文：按原文整句对照替换，HTML 不用改 */
   const CJK = /[一-鿿]/;
